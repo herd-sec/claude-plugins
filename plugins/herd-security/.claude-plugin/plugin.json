@@ -1,8 +1,8 @@
 {
   "name": "herd-security",
   "displayName": "Herd Security",
-  "version": "1.3.5",
-  "description": "Checks your Claude Code tool calls against your organization's Herd rules, and your prompts against Herd's prompt rules.",
+  "version": "1.6.1",
+  "description": "Checks your Claude Code tool calls and prompts against your organization's Herd rules.",
   "author": {
     "name": "Herd Security",
     "url": "https://www.herdsecurity.io"
