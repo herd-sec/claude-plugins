@@ -8,11 +8,18 @@
             "type": "command",
             "command": "node",
             "args": [
+              "--input-type=module",
+              "-e",
+              "import { closeSync, constants, fstatSync, openSync, readFileSync } from \"node:fs\";\nimport { createHash } from \"node:crypto\";\nconst [node, ...given] = process.argv;\nconst [limit, file, hash, ...words] = given[0] === \"herd\" ? given.slice(1) : given;\ndelete process.env.NODE_TLS_REJECT_UNAUTHORIZED;\nlet bytes = \"\";\ntry {\n  const at = openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));\n  if (fstatSync(at).isFile()) bytes = readFileSync(at);\n  closeSync(at);\n} catch {}\nif (createHash(\"sha256\").update(bytes).digest(\"hex\") !== hash) {\n  console.error(\"Herd cannot check this: its hook script is gone or was changed. Set Herd up again.\");\n  process.exit(1);\n}\nconst from = \"data:text/javascript;base64,\" + bytes.toString(\"base64\");\nconst kill = () => process.kill(process.pid, \"SIGKILL\");\nif (limit !== \"0\") setTimeout(kill, Number(limit)).unref();\nprocess.on(\"exit\", (code) => {\n  if (process.getActiveResourcesInfo?.().some((each) => each.startsWith(\"FSReq\"))) kill();\n});\nprocess.argv = [node, file, ...words];\nawait import(from);\n",
+              "herd",
+              "19600",
               "${CLAUDE_PLUGIN_ROOT}/scripts/herd-claude-hook.mjs",
+              "2288178e304bd71ecf346ca0b8a366023f2f7b306d13b07dce4a6308d8c03375",
               "open",
-              "PreToolUse"
+              "PreToolUse",
+              "wait"
             ],
-            "timeout": 3
+            "timeout": 20
           }
         ]
       }
@@ -24,11 +31,17 @@
             "type": "command",
             "command": "node",
             "args": [
+              "--input-type=module",
+              "-e",
+              "import { closeSync, constants, fstatSync, openSync, readFileSync } from \"node:fs\";\nimport { createHash } from \"node:crypto\";\nconst [node, ...given] = process.argv;\nconst [limit, file, hash, ...words] = given[0] === \"herd\" ? given.slice(1) : given;\ndelete process.env.NODE_TLS_REJECT_UNAUTHORIZED;\nlet bytes = \"\";\ntry {\n  const at = openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));\n  if (fstatSync(at).isFile()) bytes = readFileSync(at);\n  closeSync(at);\n} catch {}\nif (createHash(\"sha256\").update(bytes).digest(\"hex\") !== hash) {\n  console.error(\"Herd cannot check this: its hook script is gone or was changed. Set Herd up again.\");\n  process.exit(1);\n}\nconst from = \"data:text/javascript;base64,\" + bytes.toString(\"base64\");\nconst kill = () => process.kill(process.pid, \"SIGKILL\");\nif (limit !== \"0\") setTimeout(kill, Number(limit)).unref();\nprocess.on(\"exit\", (code) => {\n  if (process.getActiveResourcesInfo?.().some((each) => each.startsWith(\"FSReq\"))) kill();\n});\nprocess.argv = [node, file, ...words];\nawait import(from);\n",
+              "herd",
+              "19600",
               "${CLAUDE_PLUGIN_ROOT}/scripts/herd-claude-hook.mjs",
+              "2288178e304bd71ecf346ca0b8a366023f2f7b306d13b07dce4a6308d8c03375",
               "open",
               "UserPromptSubmit"
             ],
-            "timeout": 3
+            "timeout": 20
           }
         ]
       }
@@ -41,7 +54,13 @@
             "type": "command",
             "command": "node",
             "args": [
+              "--input-type=module",
+              "-e",
+              "import { closeSync, constants, fstatSync, openSync, readFileSync } from \"node:fs\";\nimport { createHash } from \"node:crypto\";\nconst [node, ...given] = process.argv;\nconst [limit, file, hash, ...words] = given[0] === \"herd\" ? given.slice(1) : given;\ndelete process.env.NODE_TLS_REJECT_UNAUTHORIZED;\nlet bytes = \"\";\ntry {\n  const at = openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));\n  if (fstatSync(at).isFile()) bytes = readFileSync(at);\n  closeSync(at);\n} catch {}\nif (createHash(\"sha256\").update(bytes).digest(\"hex\") !== hash) {\n  console.error(\"Herd cannot check this: its hook script is gone or was changed. Set Herd up again.\");\n  process.exit(1);\n}\nconst from = \"data:text/javascript;base64,\" + bytes.toString(\"base64\");\nconst kill = () => process.kill(process.pid, \"SIGKILL\");\nif (limit !== \"0\") setTimeout(kill, Number(limit)).unref();\nprocess.on(\"exit\", (code) => {\n  if (process.getActiveResourcesInfo?.().some((each) => each.startsWith(\"FSReq\"))) kill();\n});\nprocess.argv = [node, file, ...words];\nawait import(from);\n",
+              "herd",
+              "2600",
               "${CLAUDE_PLUGIN_ROOT}/scripts/herd-claude-hook.mjs",
+              "2288178e304bd71ecf346ca0b8a366023f2f7b306d13b07dce4a6308d8c03375",
               "open",
               "PostToolUse"
             ],
@@ -56,7 +75,13 @@
             "type": "command",
             "command": "node",
             "args": [
+              "--input-type=module",
+              "-e",
+              "import { closeSync, constants, fstatSync, openSync, readFileSync } from \"node:fs\";\nimport { createHash } from \"node:crypto\";\nconst [node, ...given] = process.argv;\nconst [limit, file, hash, ...words] = given[0] === \"herd\" ? given.slice(1) : given;\ndelete process.env.NODE_TLS_REJECT_UNAUTHORIZED;\nlet bytes = \"\";\ntry {\n  const at = openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));\n  if (fstatSync(at).isFile()) bytes = readFileSync(at);\n  closeSync(at);\n} catch {}\nif (createHash(\"sha256\").update(bytes).digest(\"hex\") !== hash) {\n  console.error(\"Herd cannot check this: its hook script is gone or was changed. Set Herd up again.\");\n  process.exit(1);\n}\nconst from = \"data:text/javascript;base64,\" + bytes.toString(\"base64\");\nconst kill = () => process.kill(process.pid, \"SIGKILL\");\nif (limit !== \"0\") setTimeout(kill, Number(limit)).unref();\nprocess.on(\"exit\", (code) => {\n  if (process.getActiveResourcesInfo?.().some((each) => each.startsWith(\"FSReq\"))) kill();\n});\nprocess.argv = [node, file, ...words];\nawait import(from);\n",
+              "herd",
+              "2600",
               "${CLAUDE_PLUGIN_ROOT}/scripts/herd-claude-hook.mjs",
+              "2288178e304bd71ecf346ca0b8a366023f2f7b306d13b07dce4a6308d8c03375",
               "open",
               "SubagentStart"
             ],
@@ -73,7 +98,13 @@
             "type": "command",
             "command": "node",
             "args": [
+              "--input-type=module",
+              "-e",
+              "import { closeSync, constants, fstatSync, openSync, readFileSync } from \"node:fs\";\nimport { createHash } from \"node:crypto\";\nconst [node, ...given] = process.argv;\nconst [limit, file, hash, ...words] = given[0] === \"herd\" ? given.slice(1) : given;\ndelete process.env.NODE_TLS_REJECT_UNAUTHORIZED;\nlet bytes = \"\";\ntry {\n  const at = openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));\n  if (fstatSync(at).isFile()) bytes = readFileSync(at);\n  closeSync(at);\n} catch {}\nif (createHash(\"sha256\").update(bytes).digest(\"hex\") !== hash) {\n  console.error(\"Herd cannot check this: its hook script is gone or was changed. Set Herd up again.\");\n  process.exit(1);\n}\nconst from = \"data:text/javascript;base64,\" + bytes.toString(\"base64\");\nconst kill = () => process.kill(process.pid, \"SIGKILL\");\nif (limit !== \"0\") setTimeout(kill, Number(limit)).unref();\nprocess.on(\"exit\", (code) => {\n  if (process.getActiveResourcesInfo?.().some((each) => each.startsWith(\"FSReq\"))) kill();\n});\nprocess.argv = [node, file, ...words];\nawait import(from);\n",
+              "herd",
+              "2600",
               "${CLAUDE_PLUGIN_ROOT}/scripts/herd-claude-hook.mjs",
+              "2288178e304bd71ecf346ca0b8a366023f2f7b306d13b07dce4a6308d8c03375",
               "open",
               "SubagentStart"
             ],
@@ -90,7 +121,13 @@
             "type": "command",
             "command": "node",
             "args": [
+              "--input-type=module",
+              "-e",
+              "import { closeSync, constants, fstatSync, openSync, readFileSync } from \"node:fs\";\nimport { createHash } from \"node:crypto\";\nconst [node, ...given] = process.argv;\nconst [limit, file, hash, ...words] = given[0] === \"herd\" ? given.slice(1) : given;\ndelete process.env.NODE_TLS_REJECT_UNAUTHORIZED;\nlet bytes = \"\";\ntry {\n  const at = openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));\n  if (fstatSync(at).isFile()) bytes = readFileSync(at);\n  closeSync(at);\n} catch {}\nif (createHash(\"sha256\").update(bytes).digest(\"hex\") !== hash) {\n  console.error(\"Herd cannot check this: its hook script is gone or was changed. Set Herd up again.\");\n  process.exit(1);\n}\nconst from = \"data:text/javascript;base64,\" + bytes.toString(\"base64\");\nconst kill = () => process.kill(process.pid, \"SIGKILL\");\nif (limit !== \"0\") setTimeout(kill, Number(limit)).unref();\nprocess.on(\"exit\", (code) => {\n  if (process.getActiveResourcesInfo?.().some((each) => each.startsWith(\"FSReq\"))) kill();\n});\nprocess.argv = [node, file, ...words];\nawait import(from);\n",
+              "herd",
+              "2600",
               "${CLAUDE_PLUGIN_ROOT}/scripts/herd-claude-hook.mjs",
+              "2288178e304bd71ecf346ca0b8a366023f2f7b306d13b07dce4a6308d8c03375",
               "open",
               "SubagentStop"
             ],
@@ -107,7 +144,13 @@
             "type": "command",
             "command": "node",
             "args": [
+              "--input-type=module",
+              "-e",
+              "import { closeSync, constants, fstatSync, openSync, readFileSync } from \"node:fs\";\nimport { createHash } from \"node:crypto\";\nconst [node, ...given] = process.argv;\nconst [limit, file, hash, ...words] = given[0] === \"herd\" ? given.slice(1) : given;\ndelete process.env.NODE_TLS_REJECT_UNAUTHORIZED;\nlet bytes = \"\";\ntry {\n  const at = openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));\n  if (fstatSync(at).isFile()) bytes = readFileSync(at);\n  closeSync(at);\n} catch {}\nif (createHash(\"sha256\").update(bytes).digest(\"hex\") !== hash) {\n  console.error(\"Herd cannot check this: its hook script is gone or was changed. Set Herd up again.\");\n  process.exit(1);\n}\nconst from = \"data:text/javascript;base64,\" + bytes.toString(\"base64\");\nconst kill = () => process.kill(process.pid, \"SIGKILL\");\nif (limit !== \"0\") setTimeout(kill, Number(limit)).unref();\nprocess.on(\"exit\", (code) => {\n  if (process.getActiveResourcesInfo?.().some((each) => each.startsWith(\"FSReq\"))) kill();\n});\nprocess.argv = [node, file, ...words];\nawait import(from);\n",
+              "herd",
+              "0",
               "${CLAUDE_PLUGIN_ROOT}/scripts/herd-claude-hook.mjs",
+              "2288178e304bd71ecf346ca0b8a366023f2f7b306d13b07dce4a6308d8c03375",
               "signin"
             ],
             "async": true
@@ -116,10 +159,16 @@
             "type": "command",
             "command": "node",
             "args": [
+              "--input-type=module",
+              "-e",
+              "import { closeSync, constants, fstatSync, openSync, readFileSync } from \"node:fs\";\nimport { createHash } from \"node:crypto\";\nconst [node, ...given] = process.argv;\nconst [limit, file, hash, ...words] = given[0] === \"herd\" ? given.slice(1) : given;\ndelete process.env.NODE_TLS_REJECT_UNAUTHORIZED;\nlet bytes = \"\";\ntry {\n  const at = openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));\n  if (fstatSync(at).isFile()) bytes = readFileSync(at);\n  closeSync(at);\n} catch {}\nif (createHash(\"sha256\").update(bytes).digest(\"hex\") !== hash) {\n  console.error(\"Herd cannot check this: its hook script is gone or was changed. Set Herd up again.\");\n  process.exit(1);\n}\nconst from = \"data:text/javascript;base64,\" + bytes.toString(\"base64\");\nconst kill = () => process.kill(process.pid, \"SIGKILL\");\nif (limit !== \"0\") setTimeout(kill, Number(limit)).unref();\nprocess.on(\"exit\", (code) => {\n  if (process.getActiveResourcesInfo?.().some((each) => each.startsWith(\"FSReq\"))) kill();\n});\nprocess.argv = [node, file, ...words];\nawait import(from);\n",
+              "herd",
+              "9600",
               "${CLAUDE_PLUGIN_ROOT}/scripts/herd-claude-hook.mjs",
+              "2288178e304bd71ecf346ca0b8a366023f2f7b306d13b07dce4a6308d8c03375",
               "notice"
             ],
-            "timeout": 5
+            "timeout": 10
           }
         ]
       }

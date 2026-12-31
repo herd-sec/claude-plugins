@@ -17,7 +17,7 @@ updates them from.
 
 | Plugin | Version | What it does |
 | --- | --- | --- |
-| [**Herd&nbsp;Security**](plugins/herd-security/README.md) | [1.3.5](plugins/herd-security/CHANGELOG.md) | Checks your Claude Code tool calls against your organization's Herd rules, and your prompts against Herd's prompt rules. |
+| [**Herd&nbsp;Security**](plugins/herd-security/README.md) | [1.6.1](plugins/herd-security/CHANGELOG.md) | Checks your Claude Code tool calls and prompts against your organization's Herd rules. |
 
 ## Quick start
 

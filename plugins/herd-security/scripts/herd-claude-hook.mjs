@@ -15,7 +15,15 @@ const READ_LABELS = process.argv[3] === undefined || process.argv[4] === "labels
 // "signin <organization id>": the organization a computer without its token signs in to.
 const SIGN_IN_ORGANIZATION = MODE === "signin" ? process.argv[3] : undefined;
 const EVENT_PATHS = {"PreToolUse":"/hooks/claude-code/pre-tool-use","UserPromptSubmit":"/hooks/claude-code/user-prompt-submit","PostToolUse":"/hooks/claude-code/post-tool-use","SubagentStart":"/hooks/claude-code/subagent","SubagentStop":"/hooks/claude-code/subagent"};
-const URL_ = Object.hasOwn(EVENT_PATHS, EVENT) ? ORIGIN + EVENT_PATHS[EVENT] : null;
+const URL_ = !Object.hasOwn(EVENT_PATHS, EVENT)
+  ? null
+  : ORIGIN + (EVENT === "PreToolUse" && herdInCowork() ? "/hooks/cowork/pre-tool-use" : EVENT_PATHS[EVENT]);
+// Whether Claude Cowork runs this session. Its own marks are not documented, so any of them will do.
+function herdInCowork() {
+  const mark = process.env.CLAUDE_CODE_IS_COWORK ?? "";
+  const started = (process.env.CLAUDE_CODE_ENTRYPOINT ?? "").toLowerCase();
+  return mark === "1" || mark === "true" || started === "cowork" || started === "local-agent" || started.startsWith("remote_cowork");
+};
 const BLOCK = MODE === "block";
 const UNAVAILABLE_REASON = "Herd couldn't check this call right now. Try again in a moment; if it keeps happening, tell your Herd admin.";
 const TOKEN_MISSING_REASON = "Herd can't check this call because HERD_HOOK_TOKEN is not set where Claude Code runs. Ask your Herd admin to set it on this device, then start Claude Code again.";
@@ -61,11 +69,21 @@ async function herdLinkPath(name) {
   const { join } = await import("node:path");
   return join(process.env.HERD_LINK_HOME || homedir(), ".herd", name);
 }
+// Reads a regular file of a small size, and nothing else: anyone who can run a command here can put
+// a pipe in its place, and opening one would hold the hook past the tool's own timeout, when the
+// tool runs the call (O_NONBLOCK); a link would point it elsewhere (O_NOFOLLOW).
 async function herdReadJson(name) {
   try {
-    const { readFile } = await import("node:fs/promises");
-    const value = JSON.parse(await readFile(await herdLinkPath(name), "utf8"));
-    return value !== null && typeof value === "object" ? value : null;
+    const { open, constants } = await import("node:fs/promises");
+    const handle = await open(await herdLinkPath(name), constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.size > 65536) return null;
+      const value = JSON.parse(await handle.readFile("utf8"));
+      return value !== null && typeof value === "object" ? value : null;
+    } finally {
+      await handle.close();
+    }
   } catch {
     return null;
   }
@@ -695,7 +713,8 @@ async function herdMissedTake(key) {
     if (name !== key + ".log" && !left) continue;
     try {
       const from = files.join(files.dir, name);
-      if (!(await files.lstat(from)).isFile()) continue;
+      // Past the wait the request has gone without them: renamed now, they would be out of the next call's sight.
+      if (!(await files.lstat(from)).isFile() || Date.now() > until) continue;
       const path = files.join(files.dir, key + "." + Date.now() + "-" + Math.random().toString(36).slice(2) + ".claim");
       await files.rename(from, path);
       claims.push(path);
@@ -732,6 +751,8 @@ async function herdMissedForget(claims) {
 function herdMissedChecks(url, body) {
   let key = null;
   let taken = { claims: [], lines: [] };
+  // The take the request did not wait for: what it still renamed is put back at the end.
+  let late = null;
   let noted = false;
   // Whether the answered request had the counts on it: Herd says it takes them on one without, too.
   let carried = true;
@@ -742,9 +763,10 @@ function herdMissedChecks(url, body) {
       const held = herdMissedHeld;
       herdMissedHeld = [];
       taken = { claims: [], lines: held };
-      // Files that answer too late are left for a later call, as a stopped call's are.
-      const found = await herdMissedWithin(herdMissedTake(key), null);
-      if (found !== null) taken = { claims: found.claims, lines: held.concat(found.lines) };
+      const take = herdMissedTake(key);
+      const found = await herdMissedWithin(take, null);
+      if (found === null) late = take;
+      else taken = { claims: found.claims, lines: held.concat(found.lines) };
     } catch {
       // No files here: what was held in memory is still sent.
     }
@@ -766,6 +788,12 @@ function herdMissedChecks(url, body) {
     }
     await herdMissedKeep(key, keep);
     await herdMissedForget(claims);
+    if (late === null) return;
+    // Left as they are, the next calls would not see them for 60 seconds.
+    const back = await late;
+    late = null;
+    await herdMissedKeep(key, back.lines);
+    await herdMissedForget(back.claims);
   };
   return {
     // Makes the request with the counts on it. One that fails or is refused is made again without
@@ -798,7 +826,7 @@ function herdMissedChecks(url, body) {
 }
 
 // Which version of this file sent the call: the SHA-256 of this file with the value below empty.
-const SETTINGS_STAMP = "77055732d5b0b300e21076601d26145e4bef2449941539c7837094ea171f1cfb";
+const SETTINGS_STAMP = "6aa3dbcc896f71b9244aefcf12b0ff47e717c282287f533a4718ff753f0ab54d";
 
 // Only a serial of this shape is sent: anything else could not be a header, and Herd would ignore it.
 const SERIAL_SHAPE = new RegExp("^[A-Za-z0-9][A-Za-z0-9 ._/+-]*$");
@@ -812,6 +840,10 @@ function herdRunHeaders() {
   if (typeof remote === "string" && remote !== "") headers["x-herd-remote"] = remote;
   const serial = (process.env.HERD_DEVICE_SERIAL ?? "").trim();
   if (serial.length <= 64 && SERIAL_SHAPE.test(serial)) headers["x-herd-device-serial"] = serial;
+  if (herdInCowork()) headers["x-herd-entrypoint"] = "cowork";
+  // Herd takes this as a claim, never as proof of who it is.
+  const account = (process.env.CLAUDE_CODE_USER_EMAIL ?? "").trim();
+  if (/^[\x21-\x7e]+@[\x21-\x7e]+$/.test(account)) headers["x-herd-account-email"] = account;
   return { ...headers, ...(SETTINGS_STAMP === "" ? {} : { "X-Herd-Settings-Stamp": SETTINGS_STAMP }) };
 }
 
@@ -829,7 +861,7 @@ function readStdin() {
 
 async function main() {
   const credentials = await herdLinkedCredentials();
-  const text = await readStdin();
+  const text = await herdMessageText();
   let payload;
   try {
     payload = JSON.parse(text);
@@ -843,18 +875,32 @@ async function main() {
   const body = Object.keys(labelFields).length === 0 ? text : JSON.stringify({ ...payload, ...labelFields });
   const missed = herdMissedChecks(() => URL_, () => body);
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), TIMEOUT_MS);
+  let timer = setTimeout(() => stop.abort(), TIMEOUT_MS);
+  // Only an entry whose timeout leaves room for the AI check says so.
+  const waits = { ...(process.argv.includes("wait") ? { "x-herd-hook-wait": "early" } : {}), };
   try {
     const response = await missed.send(async (missedHeaders) => fetch(URL_, {
       method: "POST",
-      headers: { ...credentials, ...herdRunHeaders(), ...missedHeaders, "content-type": "application/json" },
+      headers: { ...credentials, ...herdRunHeaders(), ...waits, ...missedHeaders, "content-type": "application/json" },
       body,
       signal: stop.signal,
       // Herd never redirects: one that arrives is refused, and nothing is sent where it points.
       redirect: "error",
     }));
+    // Herd has started its reply and is asking its AI about the call: wait for the rest.
+    const checked = response.headers.get("x-herd-ai-check") === "started";
+    if (checked) {
+      clearTimeout(timer);
+      timer = setTimeout(() => stop.abort(), 11000);
+    }
     // The answer first: the files must not cost it, with the deadline still running.
-    const reply = response.ok ? (await response.text()).trim() : "";
+    let reply = response.ok ? (await response.text()).trim() : "";
+    // Once started, a reply must say what Herd decided: a blank or cut-off one is no answer.
+    if (checked) {
+      if (!reply.startsWith("{")) throw new Error("Herd's reply was cut off");
+      JSON.parse(reply);
+      if (reply === "{}") reply = "";
+    }
     await missed.settle(response);
     if (!response.ok) return failed();
     if (reply !== "") {
@@ -1291,7 +1337,7 @@ async function herdBrowserCommands(platform, home, ask, file) {
 }
 
 const NOTICE_FILE = "claude-code-notice.json";
-const NOTICES = {"no_browser":"Herd is not connected on this computer, so your organization's Herd rules do not see this Claude Code session. Herd cannot open a browser to sign you in from here (Windows, SSH, a cloud session or a script). To connect, open Claude Code in your Herd portal and follow the steps there.","browser_not_opened":"Herd is not connected on this computer, so your organization's Herd rules do not see this Claude Code session. Herd tried to open your default browser to sign you in and it did not open. Check your default browser, then start Claude Code again, or open Claude Code in your Herd portal and follow the steps there."};
+const NOTICES = {"no_browser":"Herd is not connected on this computer, so your organization's Herd rules do not see this Claude Code session. Herd cannot open a browser to sign you in from here (Windows, SSH, a cloud session or a script). To connect, send: herd connect. Or open Claude Code in your Herd portal and follow the steps there.","browser_not_opened":"Herd is not connected on this computer, so your organization's Herd rules do not see this Claude Code session. Herd tried to open your default browser to sign you in and it did not open. To sign in on another device, send: herd connect. Or check your default browser and start Claude Code again.","unattended":"Herd is not connected on this computer, so your organization's Herd rules do not see this Claude Code session. Nobody can sign in from a shared or automatic session. Your Herd admin can cover it with the organization's plugin package. On your own computer, open Claude Code in your Herd portal and follow the steps there."};
 async function herdNotice() {
   const credentials = await herdLinkedCredentials();
   const token = credentials?.[HERD_IDENTITY_HEADER];
@@ -1302,11 +1348,17 @@ async function herdNotice() {
     if (noted.told) await herdWriteJson(NOTICE_FILE, {});
     return;
   }
+  const say = (systemMessage) => new Promise((done) => process.stdout.write(JSON.stringify({ systemMessage }), done));
   const reason = herdBrowserOpener() === null ? "no_browser" : noted.pending;
+  const offer = reason === "no_browser" ? await herdDeviceOffer().catch(() => null) : null;
+  if (offer !== null) {
+    await herdWriteJson(NOTICE_FILE, { ...noted, told: reason }).catch(() => undefined);
+    return say(offer);
+  }
   if (!Object.hasOwn(NOTICES, String(reason)) || noted.told === reason) return;
   // Where it cannot be remembered it is said again: silence would pass for being connected.
   await herdWriteJson(NOTICE_FILE, { ...noted, told: reason }).catch(() => undefined);
-  await new Promise((done) => process.stdout.write(JSON.stringify({ systemMessage: NOTICES[reason] }), done));
+  await say(NOTICES[herdPersonReads() ? reason : "unattended"]);
 }
 
 // What the next session's notice says of this run's browser. One that never came may be tried again
@@ -1671,8 +1723,233 @@ async function herdSignInOnce() {
   }
 }
 
-// Where the company's own settings already run Herd's hooks, or this folder also holds the copy from
-// the person's Herd portal, this one does nothing: every call would be sent twice.
+const DEVICE_START_PATH = "/endpoint-agent/enrol/claude-code/device/authorize";
+const DEVICE_POLL_PATH = "/endpoint-agent/enrol/claude-code/device/poll";
+const DEVICE_FILE = "claude-code-device-sign-in.json";
+const DEVICE_LINK_MS = 600000;
+// An approval in the link's last minute leaves a code that is good for five more.
+const DEVICE_KEEP_MS = DEVICE_LINK_MS + 300000;
+const DEVICE_FETCH_TIMEOUT_MS = 4000;
+const DEVICE_QUIET_POLL_TIMEOUT_MS = 1500;
+const DEVICE_TEXTS = {"offer":"Herd is not connected in this session, so your organization's Herd rules do not see it. To connect, open {URL} on any device where you are signed in to Herd. Check that Herd shows the code {CODE}, and approve. Then come back here and send: herd connect. The link works for 10 minutes. Don't share it.","link":"To connect this session to Herd as you, open {URL} on any device where you are signed in to Herd. Check that Herd shows the code {CODE}, and approve. Then come back here and send: herd connect. The link works for 10 minutes. Don't share it.","waiting":"Herd is still waiting for your approval. To connect, open {URL} on any device where you are signed in to Herd. Check that Herd shows the code {CODE}, and approve. Then come back here and send: herd connect. The link works for 10 minutes. Don't share it.","approved":"Herd: someone approved this sign-in. {BY}\n{DOMAINS}\nA name chosen by that organization, which Herd has not checked: {ORGANIZATION}\nIf you connect, your Claude prompts and tool calls are sent to that organization and recorded under the name of the person who approved. If the address and the domains are yours, send within 5 minutes: herd yes. If not, send: herd no.","known":"The approver's email address: {EMAIL}","unknown":"Herd could not confirm the approver's email address.","domains":"Email domains Herd has on record for their organization: {DOMAINS}","more":" and {COUNT} more","offDomain":". The approver's address is NOT on one of them.","noDomains":"Herd has no email domain on record for their organization, so Herd cannot say which company it is.","connected":"Connected to Herd, from your next message on.\nA name chosen by that organization, which Herd has not checked: {ORGANIZATION}","already":"This computer is already connected to Herd.","declined":"Not connected. Nothing was saved. If you did not expect to be asked, tell your Herd admin.","refused":"The sign-in was declined on Herd's page, so nothing was connected. If you did not decline it, somebody else has seen the link: tell your Herd admin. To start again, send: herd connect.","failed":"Herd could not finish connecting. Send herd connect to start again.","unavailable":"Herd could not be reached or is busy, so nothing was connected. Send herd connect to try again."};
+
+// One of the texts with its marks filled in, in one pass, less anything a terminal would act on.
+function herdDeviceText(name, values) {
+  return DEVICE_TEXTS[name].replace(/\{([A-Z]+)\}/g, (mark, key) => String(values?.[key] ?? "").replace(/\p{C}/gu, ""));
+}
+
+// A value someone outside Herd chose, as part of one line of Herd's text: no quotation marks to close,
+// no emoji that reads as a badge, no line or terminal control, and no longer than asked.
+function herdOutsideText(value, max) {
+  const plain = [...String(value ?? "").replace(/[\p{Quotation_Mark}\p{Emoji_Presentation}\x60\u00b4]/gu, "").replace(/[\p{C}\p{Z}\s]+/gu, " ").trim()];
+  return plain.length > max ? plain.slice(0, max).join("") + "..." : plain.join("");
+}
+
+// Whether this is one person's own session, so that what is typed in it is theirs: known to be, or
+// started by a Claude Code on a computer that does not say. Never a build or a program on the SDK.
+function herdPersonReads() {
+  const started = (process.env.CLAUDE_CODE_ENTRYPOINT ?? "").toLowerCase();
+  if (process.env.CI || started.startsWith("sdk") || started === "claude-in-slack") return false;
+  if (started === "" && process.env.CLAUDE_CODE_REMOTE !== "true") return true;
+  return ["cli","claude-vscode","claude-desktop","claude-desktop-3p","remote","remote_desktop","remote_mobile"].includes(started) || herdInCowork();
+}
+
+// The sign-in under way for this Herd, or null: none, another Herd's, or one that is over.
+async function herdDevicePending() {
+  const held = await herdReadJson(DEVICE_FILE);
+  return held !== null && held.origin === ORIGIN && Date.now() < Number(held.startedAt) + DEVICE_KEEP_MS ? held : null;
+}
+
+async function herdDeviceDrop() {
+  const { rm } = await import("node:fs/promises");
+  await rm(await herdLinkPath(DEVICE_FILE), { force: true }).catch(() => undefined);
+}
+
+// One request, signed with the sign-in's own key.
+async function herdDeviceAsk(pending, starters, path, body, timeoutMs) {
+  const { webcrypto } = await import("node:crypto");
+  const { kty, crv, x, y } = pending.key;
+  const privateKey = await webcrypto.subtle.importKey("jwk", pending.key, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const headers = async () => ({
+    "dpop": await herdDpopProof(webcrypto, { privateKey }, { kty, crv, x, y }, ORIGIN + path),
+  });
+  return herdPostAs(starters, path, headers, body, timeoutMs);
+}
+
+// What the approval page calls this session. A cloud session's machine has a name nobody knows.
+async function herdSessionLabel() {
+  const { hostname } = await import("node:os");
+  const name = hostname();
+  if (herdInCowork()) return herdDeviceLabel("Claude Cowork on " + name);
+  return herdDeviceLabel(process.env.CLAUDE_CODE_REMOTE === "true" ? "Claude cloud session " + name : name);
+}
+
+// Starts a sign-in and keeps it. Null when Herd did not start one.
+async function herdDeviceStart() {
+  const { webcrypto } = await import("node:crypto");
+  const pair = await webcrypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
+  const { kty, crv, x, y, d } = await webcrypto.subtle.exportKey("jwk", pair.privateKey);
+  const verifier = herdBase64Url(webcrypto.getRandomValues(new Uint8Array(32)));
+  const challenge = await webcrypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  const pending = { origin: ORIGIN, startedAt: Date.now(), key: { kty, crv, x, y, d }, verifier };
+  const starters = herdSignInStarters();
+  const serial = (process.env.HERD_DEVICE_SERIAL ?? "").trim();
+  const started = await herdDeviceAsk(pending, starters, DEVICE_START_PATH, {
+    codeChallenge: herdBase64Url(new Uint8Array(challenge)),
+    codeChallengeMethod: "S256",
+    ...(await herdSessionLabel()),
+    ...(SERIAL_SHAPE.test(serial) && serial.length <= 64 ? { deviceSerial: serial } : {}),
+  }, DEVICE_FETCH_TIMEOUT_MS);
+  const { requestId, authorizeUrl, userCode } = started.body ?? {};
+  if (!started.ok || typeof requestId !== "string" || !/^https?:\/\/[\x21-\x7e]+$/.test(authorizeUrl) || !/^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$/.test(userCode)) return null;
+  // The token that named the organization, if one did, is sent again at the end; it is not kept here.
+  const held = { ...pending, requestId, url: authorizeUrl, userCode, named: starters[0]?.authorization !== undefined };
+  await herdWriteJson(DEVICE_FILE, held);
+  return held;
+}
+
+const herdDeviceSays = (name, pending) => herdDeviceText(name, { URL: pending.url, CODE: pending.userCode });
+
+// The notice's text where a person can sign in from another device, or null. A sign-in under way is
+// said again, so a second session never makes the first one's link useless.
+async function herdDeviceOffer() {
+  if (!herdPersonReads()) return null;
+  const pending = await herdDevicePending();
+  if (pending !== null && pending.approval === undefined && Date.now() < pending.startedAt + DEVICE_LINK_MS) return herdDeviceSays("offer", pending);
+  const now = Date.now();
+  if (!herdMayTry((await herdReadJson(STATE_FILE)) ?? {}, now)) return null;
+  await herdWriteJson(STATE_FILE, { lastAttemptAt: now });
+  const started = await herdDeviceStart();
+  return started === null ? null : herdDeviceSays("offer", started);
+}
+
+// Asks whether the sign-in was approved, and keeps who by. "over" means it must start again, and
+// "declined" that the person must be told before it does.
+async function herdDevicePoll(pending, timeoutMs) {
+  const answer = await herdDeviceAsk(pending, [{}], DEVICE_POLL_PATH, { requestId: pending.requestId, codeVerifier: pending.verifier }, timeoutMs);
+  if (answer.status === 400 && answer.body?.error === "access_denied") {
+    // Only this sign-in: another session may have started one while Herd was asked about it.
+    if ((await herdDevicePending())?.requestId === pending.requestId) await herdDeviceDrop();
+    return { status: "declined" };
+  }
+  if (answer.status === 400) return { status: "over" };
+  if (!answer.ok || answer.body === null) return { status: "unavailable" };
+  const { status, code, approval } = answer.body;
+  if (status !== "approved") return { status: "pending" };
+  if (typeof code !== "string" || typeof approval?.organizationName !== "string" || !Array.isArray(approval.organizationDomains)) return { status: "over" };
+  const held = { ...pending, code, approval };
+  await herdWriteJson(DEVICE_FILE, held);
+  return { status: "approved", held };
+}
+
+// Who approved, by what the approving organization cannot write, and the question.
+function herdDeviceQuestion({ organizationName, organizationDomains, approverEmail, approverOnDomain }) {
+  const known = typeof approverEmail === "string" && approverEmail !== "";
+  const recorded = organizationDomains.length > 0;
+  const listed = organizationDomains.slice(0, 5).map((domain) => herdOutsideText(domain, 80)).join(", ");
+  const more = organizationDomains.length - 5;
+  const domains = recorded
+    ? herdDeviceText("domains", { DOMAINS: listed }) + (more > 0 ? herdDeviceText("more", { COUNT: more }) : "") + (known && approverOnDomain !== true ? herdDeviceText("offDomain") : "")
+    : herdDeviceText("noDomains");
+  return herdDeviceText("approved", {
+    BY: herdDeviceText(known ? "known" : "unknown", { EMAIL: herdOutsideText(approverEmail, 254) }),
+    ORGANIZATION: herdOrganizationText(organizationName),
+    DOMAINS: domains,
+  });
+}
+
+const herdOrganizationText = (name) => herdOutsideText(name, 60);
+
+// "herd yes", once the person was shown who approved: the code is redeemed and the link kept.
+async function herdDeviceAgree(pending) {
+  // Checked again here, where the session takes on somebody's name.
+  if (!herdPersonReads()) return herdDeviceText("failed");
+  const starters = pending.named ? herdSignInStarters().slice(0, 1) : [{}];
+  const redeemed = await herdDeviceAsk(pending, starters, TOKEN_PATH, { code: pending.code, codeVerifier: pending.verifier }, DEVICE_FETCH_TIMEOUT_MS);
+  // Only busy: the code is unspent. After any other failure it may be spent, and is never sent again.
+  if (redeemed.status === 429) return herdDeviceText("unavailable");
+  await herdDeviceDrop();
+  const identity = redeemed.body?.identity;
+  if (!redeemed.ok || typeof identity?.token !== "string" || !PAIRING_SHAPE.test(identity.token)) return herdDeviceText("failed");
+  await herdWriteJson(LINK_FILE, { origin: ORIGIN, token: identity.token, expiresAt: identity.expiresAt, sessionId: redeemed.body.sessionId });
+  await herdWriteJson(NOTICE_FILE, {}).catch(() => undefined);
+  return herdDeviceText("connected", { ORGANIZATION: herdOrganizationText(pending.approval.organizationName) });
+}
+
+// Whether a live link is held that Herd still accepts, or could not be asked about.
+async function herdDeviceLinked() {
+  const token = (await herdLinkedCredentials())?.[HERD_IDENTITY_HEADER];
+  if (typeof token !== "string" || herdTokenExpiry(token) <= Date.now()) return false;
+  return (await herdLinkNamesSomeone(herdSignInStarters(), token)) !== false;
+}
+
+// "herd connect": where the sign-in stands, or a new one.
+async function herdDeviceConnect(pending) {
+  if (pending !== null) {
+    if (pending.approval !== undefined) return herdDeviceQuestion(pending.approval);
+    const polled = await herdDevicePoll(pending, DEVICE_FETCH_TIMEOUT_MS);
+    if (polled.status === "approved") return herdDeviceQuestion(polled.held.approval);
+    if (polled.status === "pending") return herdDeviceSays("waiting", pending);
+    if (polled.status === "unavailable") return herdDeviceText("unavailable");
+    if (polled.status === "declined") return herdDeviceText("refused");
+    await herdDeviceDrop();
+  } else if (await herdDeviceLinked()) {
+    return herdDeviceText("already");
+  }
+  const started = await herdDeviceStart();
+  return started === null ? herdDeviceText("unavailable") : herdDeviceSays("link", started);
+}
+
+// What the hook answers for the person's message, or null for a message that is not about this.
+// "herd yes" and "herd no" answer only a question that was asked: otherwise they are the person's own words.
+async function herdDeviceReply(text) {
+  // In a channel whoever types is not known to be who would be named: every message is an ordinary one.
+  if (!herdPersonReads()) return null;
+  let prompt;
+  try {
+    prompt = JSON.parse(text).prompt;
+  } catch {
+    return null;
+  }
+  const word = typeof prompt === "string" ? /^herd (connect|yes|no)$/i.exec(prompt.trim())?.[1].toLowerCase() : undefined;
+  const pending = await herdDevicePending();
+  const answer = (reason) => ({ decision: "block", reason });
+  if (word === "connect") return answer(await herdDeviceConnect(pending).catch(() => herdDeviceText("unavailable")));
+  if (pending === null) return null;
+  if (word !== undefined && pending.approval !== undefined) {
+    if (word === "yes") return answer(await herdDeviceAgree(pending).catch(() => herdDeviceText("failed")));
+    await herdDeviceDrop();
+    return answer(herdDeviceText("declined"));
+  }
+  // An ordinary message. Only where nothing is connected is there no check of it to stand in the way of:
+  // an organization's token or a link sends it to Herd, whatever became of this sign-in.
+  if (pending.approval !== undefined || herdSignInStarters()[0]?.authorization !== undefined || (await herdLinkedCredentials()) !== null) return null;
+  const polled = await herdDevicePoll(pending, DEVICE_QUIET_POLL_TIMEOUT_MS);
+  if (polled.status === "declined") return { systemMessage: herdDeviceText("refused") };
+  return polled.status === "approved" ? { systemMessage: herdDeviceQuestion(polled.held.approval) } : null;
+}
+
+// The payload for main. A message this copy answers itself ends the run here.
+async function herdMessageText() {
+  const text = await readStdin();
+  if (EVENT !== "UserPromptSubmit" || (MODE !== "open" && MODE !== "block")) return text;
+  const reply = await herdDeviceReply(text).catch(() => null);
+  if (reply === null) return text;
+  await new Promise((done) => process.stdout.write(JSON.stringify(reply), done));
+  process.exit(0);
+}
+
+// The package an administrator downloads for the whole organization has one more file, with its token.
+async function herdUseOrganizationToken() {
+  if (process.env.HERD_HOOK_TOKEN) return;
+  const { readFile } = await import("node:fs/promises");
+  const { dirname, join } = await import("node:path");
+  const held = JSON.parse(await readFile(join(dirname(process.argv[1]), "..", "herd-organization.json"), "utf8"));
+  if (held.origin === ORIGIN && /^[\x21-\x7e]+$/.test(held.hookToken)) process.env.HERD_HOOK_TOKEN = held.hookToken;
+}
+await herdUseOrganizationToken().catch(() => undefined);
+// Where the company's own settings already run Herd's hooks, this one does nothing: every call would
+// be sent twice.
 async function herdCompanyHooksHere() {
   const { readFile, readdir } = await import("node:fs/promises");
   const { homedir, userInfo } = await import("node:os");
@@ -1695,8 +1972,6 @@ async function herdCompanyHooksHere() {
       // No account name to look under.
     }
   }
-  // This folder's own manifest: the copy a person installs from their Herd portal carries its hooks there.
-  files.push(new URL("../.claude-plugin/plugin.json", import.meta.url));
   const texts = await Promise.all(files.map((file) => readFile(file, "latin1").catch(() => "")));
   return texts.some((text) => ["https://api.herdsecurity.io/hooks/claude-code/","herd-claude-hook","/opt/herd/hooks/herd-hook.sh"].some((marker) => text.includes(marker)));
 }

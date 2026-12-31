@@ -9,7 +9,7 @@
     {
       "name": "herd-security",
       "source": "./plugins/herd-security",
-      "description": "Checks your Claude Code tool calls against your organization's Herd rules, and your prompts against Herd's prompt rules."
+      "description": "Checks your Claude Code tool calls and prompts against your organization's Herd rules."
     }
   ]
 }

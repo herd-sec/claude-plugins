@@ -1,7 +1,7 @@
 # Herd Security for Claude Code
 
-Checks each Claude Code tool call against your organization's Herd rules, and records your prompts and
-tool calls under your name.
+Checks each Claude Code tool call and prompt against your organization's Herd rules, and records them
+under your name.
 
 This plugin is for people whose organization uses [Herd](https://www.herdsecurity.io). It is the same for everyone and
 holds no password, token or organization name.
@@ -42,8 +42,20 @@ Compare the organization name with the one your Herd administrator gave you.
 
 A connection lasts 90 days. After that, connect again the same way.
 
-The browser opens on macOS and on a Linux desktop. On Windows, over SSH or in a cloud session, open
-Claude Code in your Herd portal and follow the steps there.
+### Without a browser
+
+The browser opens on macOS and on a Linux desktop. On Windows, over SSH or in a cloud session, Claude shows a
+link and a code instead:
+
+1. Open the link on any device where you are signed in to Herd, check the code, and approve.
+2. Go back to Claude and send `herd connect`. Claude shows who approved and for which organization.
+3. If both are yours, send `herd yes` within 5 minutes. If not, send `herd no`.
+
+The link works for 10 minutes. Send `herd connect` at any time to get a new one. These messages are answered
+by the plugin and never reach Claude. A cloud session keeps nothing when it ends, so each one asks again.
+
+This is only for a session of your own. In a Slack channel or an automatic run these messages do nothing: your
+organization's own package covers those, with no person named.
 
 ## What it sends
 
@@ -53,9 +65,11 @@ Claude Code in your Herd portal and follow the steps there.
 | Tool calls | Before each one runs |
 | Tool results | After the tools Herd reads: shell commands, file reads and searches, web requests and MCP tools |
 | Subagent starts and stops | As they happen |
+| How Claude was started, and your Claude account's address if Claude gives it to the plugin | With each of these |
 
 Everything goes to `api.herdsecurity.io` over HTTPS, and your Herd administrator can see it. Until you
-choose **Connect**, the only thing sent is the request to sign in, which includes your computer's name.
+choose **Connect** or send `herd yes`, the only thing sent is the request to sign in, which includes your
+computer's name.
 
 Your connection is kept in `~/.herd`, readable only by your account.
 
@@ -64,16 +78,17 @@ Your connection is kept in `~/.herd`, readable only by your account.
 | Situation | What happens |
 | --- | --- |
 | A tool call breaks a rule your organization enforces | It is blocked, and Claude is told why |
-| A prompt breaks a rule | Only Herd's own prompt rules, or a rule about which AI model you use, can block a prompt |
+| A prompt breaks a rule your organization enforces | It is not sent, and you are told why. Of the rules, only Herd's own prompt rules and rules your organization wrote to check prompts can block a prompt |
 | Herd cannot be reached, or you have never connected | Claude Code carries on, unchecked |
-| Your 90 days have ended | Herd stops checking and tells you so. The kinds of call your organization blocks when Herd can't be reached are blocked until you connect again |
+| Your 90 days have ended | Herd stops checking and tells you so. The kinds of call your organization blocks when Herd can't be reached are blocked until you connect again, and so are your prompts if they are one of those kinds. If your organization blocks computers that are not linked to a person, every tool call is blocked |
 | The computer was disconnected in Herd | Tool calls are refused until you connect again or remove the plugin |
 | Your company already manages Herd's hooks on this computer | The plugin does nothing, so no call is sent twice. It cannot see hooks set through the Windows registry |
 
 ## For administrators
 
 - **This plugin is opt-in.** People can remove it, so it does not enforce your rules. To enforce them,
-  deploy Herd's managed settings from **AI Insights > Setup**.
+  deploy Herd's managed settings, or require your organization's own package of this plugin in Claude.
+  Both are in **AI Insights > Setup**.
 - **Ask Herd to add your email domains first.** Otherwise everyone sees the extra check page when they
   connect.
 - **Some sign-ins always see that page:** Sign in with Slack, and Microsoft Entra unless Entra tells Herd
@@ -86,7 +101,7 @@ Your connection is kept in `~/.herd`, readable only by your account.
 | What you see | What to do |
 | --- | --- |
 | Claude Code shows a hook error | Install Node.js 18 or later, then start Claude Code again |
-| No browser opened | On Windows, over SSH or in a cloud session, connect from Claude Code in your Herd portal |
+| No browser opened | Send `herd connect` to get a link you can open on any device |
 | Nothing of yours appears in Herd | Check that you connected. If your company manages Herd's hooks on this computer, the plugin leaves the work to them |
 | Tool calls are refused | The computer was disconnected in Herd. Connect again, or remove the plugin |
 
